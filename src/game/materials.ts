@@ -206,6 +206,64 @@ export function getSponsorTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let cachedGrassTex: THREE.CanvasTexture | null = null;
+export function getGrassTexture(): THREE.CanvasTexture {
+  if (cachedGrassTex) return cachedGrassTex;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2d6a38';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle mowed grass stripes
+  for (let y = 0; y < size; y += 32) {
+    ctx.fillStyle = (y / 32) % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.05)';
+    ctx.fillRect(0, y, size, 16);
+  }
+  // Organic mottled turf grain
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const g = 75 + Math.floor(Math.random() * 58);
+    ctx.fillStyle = `rgb(${Math.floor(g * 0.48)},${g},${Math.floor(g * 0.42)})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(36, 36);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cachedGrassTex = tex;
+  return tex;
+}
+
+let cachedGravelTex: THREE.CanvasTexture | null = null;
+export function getGravelTexture(): THREE.CanvasTexture {
+  if (cachedGravelTex) return cachedGravelTex;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#8b816e';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 7500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const v = 100 + Math.floor(Math.random() * 72);
+    ctx.fillStyle = `rgb(${v},${Math.floor(v * 0.93)},${Math.floor(v * 0.8)})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cachedGravelTex = tex;
+  return tex;
+}
+
 let cachedCrowdTex: THREE.CanvasTexture | null = null;
 export function getCrowdTexture(): THREE.CanvasTexture {
   if (cachedCrowdTex) return cachedCrowdTex;

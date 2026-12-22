@@ -114,7 +114,7 @@ export function TrackEffects({ carsRef, weather, resetToken }: TrackEffectsProps
           for (const side of [-1, 1]) {
             const wx = car.x + fx * rearDist + rx * (side * wheelSpread);
             const wz = car.z + fz * rearDist + rz * (side * wheelSpread);
-            dummy.position.set(wx, 0.032, wz);
+            dummy.position.set(wx, 0.082, wz);
             dummy.rotation.set(-Math.PI / 2, 0, -car.heading);
             dummy.scale.set(0.36, Math.min(1.8, 0.7 + speedAbs * 0.015), 1);
             dummy.updateMatrix();
