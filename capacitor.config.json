@@ -1,0 +1,14 @@
+{
+  "appId": "com.apexformula.game",
+  "appName": "Apex Formula 3D",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
