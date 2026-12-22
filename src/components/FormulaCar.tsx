@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Livery, TIRE_SPECS, TireCompound } from '../game/store';
+import { PaintFinish } from '../game/career';
 import { getCarbonPBR } from '../game/materials';
 
 export interface FormulaCarHandle {
@@ -21,6 +22,7 @@ export interface FormulaCarHandle {
 interface FormulaCarProps {
   livery: Livery;
   tireCompound?: TireCompound;
+  paintFinish?: PaintFinish;
   customGlbUrl?: string | null;
 }
 
@@ -78,7 +80,10 @@ function createSidepodGeometry(): THREE.ExtrudeGeometry {
 }
 
 export const FormulaCar = forwardRef<FormulaCarHandle, FormulaCarProps>(
-  ({ livery, tireCompound = 'medium', customGlbUrl }, ref) => {
+  ({ livery, tireCompound = 'medium', paintFinish = 'gloss', customGlbUrl }, ref) => {
+    const paintRoughness = paintFinish === 'matte' ? 0.72 : paintFinish === 'metallic' ? 0.16 : 0.2;
+    const paintMetalness = paintFinish === 'matte' ? 0.12 : paintFinish === 'metallic' ? 0.82 : 0.42;
+    const paintClearcoat = paintFinish === 'matte' ? 0.08 : 1.0;
     const rootRef = useRef<THREE.Group>(null);
     const bodyRef = useRef<THREE.Group>(null);
     const flSteerRef = useRef<THREE.Group>(null);
@@ -243,9 +248,9 @@ export const FormulaCar = forwardRef<FormulaCarHandle, FormulaCarProps>(
               <mesh geometry={bodyGeo} castShadow receiveShadow>
                 <meshPhysicalMaterial
                   color={livery.primary}
-                  roughness={0.2}
-                  metalness={0.42}
-                  clearcoat={1.0}
+                  roughness={paintRoughness}
+                  metalness={paintMetalness}
+                  clearcoat={paintClearcoat}
                   clearcoatRoughness={0.07}
                 />
               </mesh>
@@ -264,18 +269,18 @@ export const FormulaCar = forwardRef<FormulaCarHandle, FormulaCarProps>(
               <mesh geometry={sidepodGeo} position={[-0.58, 0.33, 0.36]} castShadow receiveShadow>
                 <meshPhysicalMaterial
                   color={livery.primary}
-                  roughness={0.22}
-                  metalness={0.4}
-                  clearcoat={1.0}
+                  roughness={paintRoughness}
+                  metalness={paintMetalness}
+                  clearcoat={paintClearcoat}
                   clearcoatRoughness={0.08}
                 />
               </mesh>
               <mesh geometry={sidepodGeo} position={[0.58, 0.33, 0.36]} castShadow receiveShadow>
                 <meshPhysicalMaterial
                   color={livery.primary}
-                  roughness={0.22}
-                  metalness={0.4}
-                  clearcoat={1.0}
+                  roughness={paintRoughness}
+                  metalness={paintMetalness}
+                  clearcoat={paintClearcoat}
                   clearcoatRoughness={0.08}
                 />
               </mesh>

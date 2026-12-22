@@ -11,11 +11,13 @@ import {
   HudSnapshot,
   inputState,
   LIVERIES,
+  RaceMode,
   StandingEntry,
   TimeOfDay,
   TireCompound,
   WeatherMode,
 } from '../game/store';
+import { CarSetup, PaintFinish } from '../game/career';
 import {
   createInitialCars,
   forwardFromHeading,
@@ -38,6 +40,9 @@ interface GameSceneProps {
   weather: WeatherMode;
   timeOfDay: TimeOfDay;
   difficulty: Difficulty;
+  raceMode: RaceMode;
+  paintFinish: PaintFinish;
+  carSetup: CarSetup;
   tireCompound: TireCompound;
   totalLaps: number;
   gyroEnabled: boolean;
@@ -48,6 +53,7 @@ interface GameSceneProps {
   resetToken: number;
   onHudUpdate: (snap: HudSnapshot) => void;
   onPhaseChange: (phase: GamePhase) => void;
+  onRaceFinished?: (standings: StandingEntry[], bestLapMs: number, topSpeedKmh: number) => void;
 }
 
 export function GameScene({
@@ -57,6 +63,9 @@ export function GameScene({
   weather,
   timeOfDay,
   difficulty,
+  raceMode,
+  paintFinish,
+  carSetup,
   tireCompound,
   totalLaps,
   gyroEnabled,
@@ -67,6 +76,7 @@ export function GameScene({
   resetToken,
   onHudUpdate,
   onPhaseChange,
+  onRaceFinished,
 }: GameSceneProps) {
   const { camera, gl, scene } = useThree();
   const isWet = weather === 'wet';
@@ -89,9 +99,11 @@ export function GameScene({
   }, [gl, scene, timeOfDay, weather, isNight, isSunset]);
 
   const carsRef = useRef<CarState[]>(
-    createInitialCars(track, playerLivery, difficulty, tireCompound)
+    createInitialCars(track, playerLivery, difficulty, tireCompound, raceMode)
   );
   const carHandles = useRef<(FormulaCarHandle | null)[]>([]);
+  const topSpeedRef = useRef(0);
+  const reportedFinishRef = useRef(false);
 
   const raceTimeRef = useRef(0);
   const physicsAccumRef = useRef(0);
@@ -106,13 +118,15 @@ export function GameScene({
 
   useEffect(() => {
     resetOverallSectors();
-    carsRef.current = createInitialCars(track, playerLivery, difficulty, tireCompound);
+    carsRef.current = createInitialCars(track, playerLivery, difficulty, tireCompound, raceMode);
     raceTimeRef.current = 0;
     physicsAccumRef.current = 0;
     countdownRef.current = 3.2;
     lastBeepRef.current = 4;
     shakeRef.current = 0;
-  }, [track, playerLivery, difficulty, tireCompound, resetToken]);
+    topSpeedRef.current = 0;
+    reportedFinishRef.current = false;
+  }, [track, playerLivery, difficulty, tireCompound, raceMode, resetToken]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -151,13 +165,35 @@ export function GameScene({
           canMove,
           weather,
           difficulty,
-          totalLaps
+          totalLaps,
+          carSetup
         );
         latestWrongWay = res.wrongWay;
         if (res.lapCompleted) racingAudio.playLapChime();
         if (res.gearShiftedUp && phase === 'racing') racingAudio.playGearShift();
-        if (res.raceFinished && phase === 'racing') {
+        if (res.raceFinished && phase === 'racing' && !reportedFinishRef.current) {
+          reportedFinishRef.current = true;
           racingAudio.playFinishFanfare();
+          if (onRaceFinished) {
+            const sorted = [...cars].sort((a, b) => b.totalProgress - a.totalProgress);
+            const leaderProg = sorted[0]?.totalProgress ?? 0;
+            onRaceFinished(
+              sorted.map((c, idx) => ({
+                id: c.id,
+                name: c.name,
+                isPlayer: c.isPlayer,
+                color: c.livery.primary,
+                pos: idx + 1,
+                finishTimeMs: c.finishTimeMs,
+                finished: c.finished,
+                tireWear: c.tireWear,
+                tireCompound: c.tireCompound,
+                gapSec: Math.max(0, (leaderProg - c.totalProgress) * 18.5),
+              })),
+              cars[0].bestLapMs,
+              topSpeedRef.current
+            );
+          }
           onPhaseChange('finished');
         }
         if (res.impactStrength > 0) {
@@ -190,6 +226,7 @@ export function GameScene({
 
       const player = cars[0];
       const speedKmh = Math.max(0, Math.round(player.speed * 3.6));
+      if (speedKmh > topSpeedRef.current) topSpeedRef.current = speedKmh;
       const { gear, rpmRatio } = getGearAndRpm(speedKmh);
 
       racingAudio.updateEngine(
@@ -292,6 +329,8 @@ export function GameScene({
           bestLapMs: player.bestLapMs,
           gapToLeaderSec,
           tireWear: player.tireWear,
+          tireTemp: player.tireTemp,
+          damage: player.damage,
           tireCompound: player.tireCompound,
           onKerb: player.onKerb,
           inPitZone: player.inPitZone,
@@ -375,6 +414,7 @@ export function GameScene({
           key={`${car.id}-${car.isPlayer ? customGlbUrl ?? 'proc' : 'ai'}`}
           livery={car.livery}
           tireCompound={car.tireCompound}
+          paintFinish={car.isPlayer ? paintFinish : 'gloss'}
           customGlbUrl={car.isPlayer ? customGlbUrl : null}
           ref={(el) => {
             carHandles.current[idx] = el;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { GameScene } from './components/GameScene';
+import { GarageScene } from './components/GarageScene';
 import { HUD } from './components/HUD';
 import {
   CameraMode,
@@ -10,10 +11,23 @@ import {
   HudSnapshot,
   inputState,
   LIVERIES,
+  MenuTab,
+  RaceMode,
+  StandingEntry,
   TimeOfDay,
   TireCompound,
   WeatherMode,
 } from './game/store';
+import {
+  applyRaceResultsToSave,
+  CareerSave,
+  CarSetup,
+  loadCareerSave,
+  PaintFinish,
+  persistCareerSave,
+  RaceRewardSummary,
+  STORE_ITEMS,
+} from './game/career';
 import { racingAudio } from './game/audio';
 import { TrackId } from './game/track';
 
@@ -37,6 +51,8 @@ const INITIAL_HUD: HudSnapshot = {
   bestLapMs: Infinity,
   gapToLeaderSec: 0,
   tireWear: 100,
+  tireTemp: 72,
+  damage: 0,
   tireCompound: 'medium',
   onKerb: false,
   inPitZone: false,
@@ -51,7 +67,7 @@ const INITIAL_HUD: HudSnapshot = {
   selectedTrackId: 'monza',
   weather: 'dry',
   timeOfDay: 'day',
-  difficulty: 'pro',
+  difficulty: 'medium',
   quality: 'medium',
   customGlbName: null,
   minimapDots: [],
@@ -60,11 +76,15 @@ const INITIAL_HUD: HudSnapshot = {
 
 export function App() {
   const [phase, setPhase] = useState<GamePhase>('menu');
+  const [menuTab, setMenuTab] = useState<MenuTab>('race');
+  const [raceMode, setRaceMode] = useState<RaceMode>('quick');
+  const [career, setCareer] = useState<CareerSave>(() => loadCareerSave());
+  const [lastRewards, setLastRewards] = useState<RaceRewardSummary | null>(null);
   const [selectedLiveryId, setSelectedLiveryId] = useState<string>(LIVERIES[0].id);
   const [selectedTrackId, setSelectedTrackId] = useState<TrackId>('monza');
   const [weather, setWeather] = useState<WeatherMode>('dry');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
-  const [difficulty, setDifficulty] = useState<Difficulty>('pro');
+  const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [quality, setQuality] = useState<GraphicsQuality>('medium');
   const [tireCompound, setTireCompound] = useState<TireCompound>('medium');
   const [totalLaps, setTotalLaps] = useState<number>(5);
@@ -74,6 +94,8 @@ export function App() {
   const [customGlbName, setCustomGlbName] = useState<string | null>(null);
   const [resetToken, setResetToken] = useState(0);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+
+  const playerLivery = LIVERIES.find((l) => l.id === selectedLiveryId) ?? LIVERIES[0];
 
   const toggleCamera = useCallback(() => {
     setCameraMode((prev) => CAMERAS[(CAMERAS.indexOf(prev) + 1) % CAMERAS.length]);
@@ -98,6 +120,59 @@ export function App() {
     racingAudio.setMuted(next);
     setHud((prev) => ({ ...prev, muted: next }));
   }, []);
+
+  const handleSelectFinish = useCallback((f: PaintFinish) => {
+    setCareer((prev) => {
+      const next = { ...prev, paintFinish: f };
+      persistCareerSave(next);
+      return next;
+    });
+  }, []);
+
+  const handleUpdateSetup = useCallback((patch: Partial<CarSetup>) => {
+    setCareer((prev) => {
+      const next = { ...prev, setup: { ...prev.setup, ...patch } };
+      persistCareerSave(next);
+      return next;
+    });
+  }, []);
+
+  const handleBuyStoreItem = useCallback((itemId: string) => {
+    const item = STORE_ITEMS.find((i) => i.id === itemId);
+    if (!item) return;
+    setCareer((prev) => {
+      if (prev.unlockedItems.includes(itemId) || prev.credits < item.priceCr) return prev;
+      const next: CareerSave = {
+        ...prev,
+        credits: prev.credits - item.priceCr,
+        unlockedItems: [...prev.unlockedItems, itemId],
+      };
+      persistCareerSave(next);
+      return next;
+    });
+  }, []);
+
+  const handleRaceFinished = useCallback(
+    (standings: StandingEntry[], bestLapMs: number, topSpeedKmh: number) => {
+      const playerPos = standings.find((s) => s.isPlayer)?.pos ?? 1;
+      setCareer((prev) => {
+        const { next, rewards } = applyRaceResultsToSave(
+          prev,
+          playerPos,
+          standings.map((s) => s.name),
+          selectedTrackId,
+          bestLapMs,
+          weather === 'wet',
+          totalLaps,
+          topSpeedKmh,
+          raceMode === 'championship'
+        );
+        setLastRewards(rewards);
+        return next;
+      });
+    },
+    [selectedTrackId, weather, totalLaps, raceMode]
+  );
 
   const toggleGyro = useCallback(async () => {
     if (gyroEnabled) {
@@ -169,12 +244,16 @@ export function App() {
 
   const startRace = useCallback(() => {
     racingAudio.unlock();
+    setLastRewards(null);
+    if (raceMode === 'endurance' && totalLaps < 10) setTotalLaps(10);
+    if (raceMode === 'qualifying') setTotalLaps(1);
     setResetToken((n) => n + 1);
     setPhase('countdown');
-  }, []);
+  }, [raceMode, totalLaps]);
 
   const restartRace = useCallback(() => {
     racingAudio.unlock();
+    setLastRewards(null);
     inputState.left = false;
     inputState.right = false;
     inputState.throttle = false;
@@ -232,6 +311,7 @@ export function App() {
     };
   }, [phase, restartRace, toggleCamera, togglePause]);
 
+  const showGarage = phase === 'menu' && (menuTab === 'garage' || menuTab === 'store');
   const dpr: [number, number] =
     quality === 'ultra' ? [1, 2] : quality === 'medium' ? [1, 1.5] : [1, 1];
 
@@ -240,27 +320,40 @@ export function App() {
       <Canvas
         shadows={quality === 'low' ? false : 'percentage'}
         dpr={dpr}
-        camera={{ fov: 58, near: 0.2, far: 900, position: [0, 5, 14] }}
+        camera={{ fov: 56, near: 0.2, far: 900, position: [0, 3.2, 7.5] }}
         gl={{ antialias: quality !== 'low', powerPreference: 'high-performance' }}
       >
-        <GameScene
-          phase={phase}
-          selectedLiveryId={selectedLiveryId}
-          selectedTrackId={selectedTrackId}
-          weather={weather}
-          timeOfDay={timeOfDay}
-          difficulty={difficulty}
-          tireCompound={tireCompound}
-          totalLaps={totalLaps}
-          gyroEnabled={gyroEnabled}
-          quality={quality}
-          cameraMode={cameraMode}
-          customGlbUrl={customGlbUrl}
-          customGlbName={customGlbName}
-          resetToken={resetToken}
-          onHudUpdate={setHud}
-          onPhaseChange={setPhase}
-        />
+        {showGarage ? (
+          <GarageScene
+            livery={playerLivery}
+            tireCompound={tireCompound}
+            paintFinish={career.paintFinish}
+            customGlbUrl={customGlbUrl}
+          />
+        ) : (
+          <GameScene
+            phase={phase}
+            selectedLiveryId={selectedLiveryId}
+            selectedTrackId={selectedTrackId}
+            weather={weather}
+            timeOfDay={timeOfDay}
+            difficulty={difficulty}
+            raceMode={raceMode}
+            paintFinish={career.paintFinish}
+            carSetup={career.setup}
+            tireCompound={tireCompound}
+            totalLaps={totalLaps}
+            gyroEnabled={gyroEnabled}
+            quality={quality}
+            cameraMode={cameraMode}
+            customGlbUrl={customGlbUrl}
+            customGlbName={customGlbName}
+            resetToken={resetToken}
+            onHudUpdate={setHud}
+            onPhaseChange={setPhase}
+            onRaceFinished={handleRaceFinished}
+          />
+        )}
       </Canvas>
 
       <HUD
@@ -279,11 +372,20 @@ export function App() {
           customGlbName,
           cameraMode,
         }}
+        menuTab={menuTab}
+        raceMode={raceMode}
+        career={career}
+        lastRewards={lastRewards}
+        onSetMenuTab={setMenuTab}
+        onSelectRaceMode={setRaceMode}
         onStartRace={startRace}
         onRestart={restartRace}
         onPauseToggle={togglePause}
         onExitToMenu={exitToMenu}
         onSelectLivery={setSelectedLiveryId}
+        onSelectFinish={handleSelectFinish}
+        onBuyStoreItem={handleBuyStoreItem}
+        onUpdateSetup={handleUpdateSetup}
         onSelectTrack={setSelectedTrackId}
         onToggleWeather={toggleWeather}
         onSelectTimeOfDay={setTimeOfDay}

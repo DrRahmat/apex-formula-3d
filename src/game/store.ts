@@ -1,10 +1,12 @@
 import { TrackId } from './track';
 
 export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type MenuTab = 'race' | 'garage' | 'career' | 'store';
+export type RaceMode = 'quick' | 'timetrial' | 'practice' | 'qualifying' | 'championship' | 'endurance';
 export type CameraMode = 'chase' | 'cockpit' | 'wing' | 'helmet' | 'tv';
 export type WeatherMode = 'dry' | 'wet';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
-export type Difficulty = 'rookie' | 'pro' | 'legend';
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 export type TireCompound = 'soft' | 'medium' | 'hard';
 export type GraphicsQuality = 'low' | 'medium' | 'ultra';
 
@@ -76,6 +78,8 @@ export interface CarState {
   braking: boolean;
   slipAmount: number;
   tireWear: number;
+  tireTemp: number; // °C (optimal ~85-105)
+  damage: number; // 0 (mint) .. 100 (heavy aero/engine damage)
   tireCompound: TireCompound;
   currentSector: number;
   sectorStartTime: number;
@@ -124,6 +128,8 @@ export interface HudSnapshot {
   bestLapMs: number;
   gapToLeaderSec: number;
   tireWear: number;
+  tireTemp: number;
+  damage: number;
   tireCompound: TireCompound;
   onKerb: boolean;
   inPitZone: boolean;

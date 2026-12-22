@@ -10,10 +10,12 @@ import {
   InputState,
   Livery,
   LIVERIES,
+  RaceMode,
   TIRE_SPECS,
   TireCompound,
   WeatherMode,
 } from './store';
+import { CarSetup } from './career';
 
 // Heading convention: forward = (sin(h), 0, -cos(h))
 // Therefore: increasing h turns RIGHT (+X), decreasing h turns LEFT (-X)!
@@ -32,22 +34,24 @@ function normalizeAngle(a: number): number {
 }
 
 const DIFFICULTY_MULT: Record<Difficulty, number> = {
-  rookie: 0.9,
-  pro: 1.03,
-  legend: 1.13,
+  easy: 0.86,
+  medium: 0.96,
+  hard: 1.05,
+  expert: 1.14,
 };
 
 export function createInitialCars(
   track: TrackData,
   playerLivery: Livery,
   difficulty: Difficulty,
-  playerCompound: TireCompound
+  playerCompound: TireCompound,
+  raceMode: RaceMode = 'quick'
 ): CarState[] {
   const aiLiveries = LIVERIES.filter((l) => l.id !== playerLivery.id);
   const diffMult = DIFFICULTY_MULT[difficulty];
 
-  // 6-car Grand Prix grid
-  const gridSlots = [
+  const isSolo = raceMode === 'timetrial' || raceMode === 'practice';
+  const allSlots = [
     { name: 'YOU', isPlayer: true, livery: playerLivery, idxOffset: -5, lane: -3.2, pace: 1, tire: playerCompound },
     { name: 'V. ROSSI', isPlayer: false, livery: aiLiveries[0], idxOffset: -3, lane: 3.2, pace: 0.98 * diffMult, tire: 'soft' as TireCompound },
     { name: 'L. KANE', isPlayer: false, livery: aiLiveries[1], idxOffset: -7, lane: 3.2, pace: 0.94 * diffMult, tire: 'medium' as TireCompound },
@@ -55,6 +59,7 @@ export function createInitialCars(
     { name: 'M. SILVA', isPlayer: false, livery: aiLiveries[3], idxOffset: -11, lane: 3.2, pace: 0.88 * diffMult, tire: 'hard' as TireCompound },
     { name: 'A. VANCE', isPlayer: false, livery: aiLiveries[4], idxOffset: -13, lane: -3.2, pace: 0.84 * diffMult, tire: 'hard' as TireCompound },
   ];
+  const gridSlots = isSolo ? [allSlots[0]] : allSlots;
 
   return gridSlots.map((slot, i) => {
     const idx = (slot.idxOffset + TOTAL_SAMPLES) % TOTAL_SAMPLES;
@@ -96,6 +101,8 @@ export function createInitialCars(
       braking: false,
       slipAmount: 0,
       tireWear: 100,
+      tireTemp: 72,
+      damage: 0,
       tireCompound: slot.tire,
       currentSector: 0,
       sectorStartTime: 0,
@@ -146,10 +153,14 @@ export function stepCars(
   canMove: boolean,
   weather: WeatherMode,
   difficulty: Difficulty,
-  totalLaps: number
+  totalLaps: number,
+  setup?: CarSetup
 ): StepResult {
   const clampedDt = Math.min(dt, 0.05);
   const isWet = weather === 'wet';
+  const setupDf = (setup?.downforce ?? 55) / 100; // 0..1
+  const setupSteer = setup?.steeringSensitivity ?? 1.0;
+  const setupBrake = 0.88 + ((setup?.brakeBias ?? 55) / 100) * 0.24;
   let lapCompleted = false;
   let raceFinished = false;
   let wrongWay = false;
@@ -174,10 +185,11 @@ export function stepCars(
     let wantsBoost = false;
 
     if (car.isPlayer && !car.finished) {
-      throttle = input.throttle ? 1 : 0;
+      throttle = input.throttle || setup?.autoGas ? 1 : 0;
       brake = input.brake ? 1 : 0;
       const digitalSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-      steerInput = digitalSteer !== 0 ? digitalSteer : input.gyroSteer;
+      const rawSteer = digitalSteer !== 0 ? digitalSteer : input.gyroSteer;
+      steerInput = Math.max(-1, Math.min(1, rawSteer * setupSteer));
       wantsBoost = input.boost;
     } else {
       const lookAheadSteps = Math.max(8, Math.min(16, Math.round(car.speed * 0.17)));
@@ -225,21 +237,24 @@ export function stepCars(
 
       if (
         !car.finished &&
-        difficulty !== 'rookie' &&
+        difficulty !== 'easy' &&
         curveSeverity < 0.025 &&
         car.speed > 45 &&
-        car.boost > (difficulty === 'legend' ? 20 : 48)
+        car.boost > (difficulty === 'expert' ? 18 : difficulty === 'hard' ? 32 : 52)
       ) {
         wantsBoost = true;
       }
     }
 
-    // Tire compound grip & wear calculation
+    // Tire compound grip, temperature curve (optimal ~85-105°C), damage penalty & aerodynamic downforce
     const tireSpec = TIRE_SPECS[car.tireCompound];
     const wearGripFactor = 0.72 + 0.28 * (car.tireWear / 100);
-    // Aerodynamic downforce scales with speed^2 -> huge high-speed cornering & braking grip!
-    const downforceBonus = 1 + Math.min(0.45, (car.speed * car.speed) / 14000);
-    const totalTireGrip = tireSpec.grip * wearGripFactor * downforceBonus;
+    const tempGrip =
+      car.tireTemp < 78 ? 0.94 + (car.tireTemp / 78) * 0.06 : car.tireTemp > 112 ? 0.92 : 1.03;
+    const damageFactor = 1 - (car.damage / 100) * 0.16;
+    const downforceBonus =
+      1 + Math.min(0.48, ((car.speed * car.speed) / 14000) * (car.isPlayer ? 0.75 + setupDf * 0.55 : 1.0));
+    const totalTireGrip = tireSpec.grip * wearGripFactor * tempGrip * downforceBonus;
 
     // Slipstream / drafting detection (car directly ahead within 24m)
     let inSlipstream = false;
@@ -271,15 +286,18 @@ export function stepCars(
       ? 31
       : (car.boosting ? 100 : 88.5) *
         slipstreamBonus *
+        damageFactor *
+        (car.isPlayer ? 1.03 - setupDf * 0.05 : 1.0) *
         (isWet ? 0.94 : 1.0) *
         (0.94 + 0.06 * wearGripFactor);
     const accelBase = car.boosting ? 44 : 31.5;
     const accel =
       accelBase *
+      damageFactor *
       (isWet ? 0.88 : 1.0) *
       (0.9 + 0.1 * totalTireGrip) *
       (1 - 0.32 * Math.min(1, car.speed / 99));
-    const brakeDecel = (isWet ? 34 : 49) * totalTireGrip;
+    const brakeDecel = (isWet ? 34 : 49) * totalTireGrip * (car.isPlayer ? setupBrake : 1.0);
     const drag = car.offTrack ? 0.65 : 0.082;
 
     car.braking = brake > 0.1 && car.speed > 2;
@@ -351,9 +369,12 @@ export function stepCars(
     if (!car.finished && Math.abs(car.speed) > 12) {
       const wearDelta = (0.35 + car.slipAmount * 0.85) * tireSpec.wearRate * clampedDt;
       car.tireWear = Math.max(12, car.tireWear - wearDelta);
-      // AI simulates a quick tire swap at the end of a stint in long endurance races
+      // Dynamic tire temperature simulation
+      const targetTemp = (isWet ? 76 : 92) + car.slipAmount * 26;
+      car.tireTemp += (targetTemp - car.tireTemp) * Math.min(1, 0.35 * clampedDt);
       if (!car.isPlayer && car.tireWear <= 20) {
         car.tireWear = 100;
+        car.tireTemp = 82;
       }
     }
 
@@ -369,12 +390,14 @@ export function stepCars(
       absLat > HALF_TRACK - 1.2 &&
       absLat < HALF_TRACK + 1.3;
 
-    // Pit lane service zone right side of start straight
+    // Pit lane service zone right side of start straight (repairs damage, fresh tires & ERS!)
     car.inPitZone =
       closest.index > 6 && closest.index < 32 && closest.lateral > HALF_TRACK - 1.5;
     if (car.inPitZone && Math.abs(car.speed) < 38) {
       car.tireWear = Math.min(100, car.tireWear + 38 * clampedDt);
       car.boost = Math.min(100, car.boost + 42 * clampedDt);
+      car.damage = Math.max(0, car.damage - 35 * clampedDt);
+      car.tireTemp = 85;
     }
 
     if (car.isPlayer) {
@@ -389,7 +412,9 @@ export function stepCars(
       car.x = closest.sample.position.x + closest.sample.right.x * clampedLat;
       car.z = closest.sample.position.z + closest.sample.right.z * clampedLat;
       if (car.isPlayer && Math.abs(car.speed) > 12) {
-        impactStrength = Math.max(impactStrength, Math.min(1, Math.abs(car.speed) / 70));
+        const hit = Math.min(1, Math.abs(car.speed) / 70);
+        impactStrength = Math.max(impactStrength, hit);
+        car.damage = Math.min(100, car.damage + hit * 7.5);
       }
       car.speed *= 0.82;
       car.vx *= 0.65;
