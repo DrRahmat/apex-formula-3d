@@ -76,6 +76,7 @@ export function createInitialCars(
       vz: 0,
       steerAngle: 0,
       roll: 0,
+      pitch: 0,
       wheelSpin: 0,
       trackIndex: idx,
       lateral: slot.lane,
@@ -236,7 +237,9 @@ export function stepCars(
     // Tire compound grip & wear calculation
     const tireSpec = TIRE_SPECS[car.tireCompound];
     const wearGripFactor = 0.72 + 0.28 * (car.tireWear / 100);
-    const totalTireGrip = tireSpec.grip * wearGripFactor;
+    // Aerodynamic downforce scales with speed^2 -> huge high-speed cornering & braking grip!
+    const downforceBonus = 1 + Math.min(0.45, (car.speed * car.speed) / 14000);
+    const totalTireGrip = tireSpec.grip * wearGripFactor * downforceBonus;
 
     // Slipstream / drafting detection (car directly ahead within 24m)
     let inSlipstream = false;
@@ -281,6 +284,7 @@ export function stepCars(
 
     car.braking = brake > 0.1 && car.speed > 2;
 
+    const prevSpeed = car.speed;
     if (throttle > 0) {
       car.speed += throttle * accel * clampedDt;
     }
@@ -329,6 +333,10 @@ export function stepCars(
     car.wheelSpin += (car.speed / 0.36) * clampedDt;
     const targetRoll = steerInput * Math.min(1, Math.abs(car.speed) / 45) * 0.105;
     car.roll += (targetRoll - car.roll) * Math.min(1, 10 * clampedDt);
+    // Longitudinal weight transfer: dive forward on braking, squat back on hard acceleration
+    const longAccel = (car.speed - prevSpeed) / Math.max(0.001, clampedDt);
+    const targetPitch = Math.max(-0.055, Math.min(0.045, longAccel * 0.0014));
+    car.pitch += (targetPitch - car.pitch) * Math.min(1, 11 * clampedDt);
 
     // Slip & Tire Wear
     const lateralSlip = Math.hypot(car.vx - targetVx, car.vz - targetVz);

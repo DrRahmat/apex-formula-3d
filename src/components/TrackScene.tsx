@@ -8,6 +8,7 @@ import {
   WALL_OFFSET,
 } from '../game/track';
 import { TimeOfDay, WeatherMode } from '../game/store';
+import { getAsphaltPBR, getCrowdTexture, getSponsorTexture } from '../game/materials';
 
 function createAsphaltTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -158,8 +159,9 @@ export function TrackScene({
   const mountainRef = useRef<THREE.InstancedMesh>(null);
   const blimpRef = useRef<THREE.Group>(null);
 
-  const asphaltTex = useMemo(() => createAsphaltTexture(), []);
-  const crowdTex = useMemo(() => createCrowdTexture(), []);
+  const asphaltPbr = useMemo(() => getAsphaltPBR(4), []);
+  const crowdTex = useMemo(() => getCrowdTexture(), []);
+  const sponsorTex = useMemo(() => getSponsorTexture(), []);
   const checkerTex = useMemo(() => createCheckeredTexture(), []);
 
   const roadGeo = useMemo(
@@ -379,13 +381,16 @@ export function TrackScene({
         <meshStandardMaterial color={isNight ? '#33363f' : isWet ? '#5b5950' : '#9c937a'} roughness={isWet ? 0.45 : 0.98} />
       </mesh>
 
-      {/* Main Asphalt Circuit */}
+      {/* Main Asphalt Circuit (high-res PBR albedo + normal + roughness maps) */}
       <mesh geometry={roadGeo} receiveShadow>
         <meshStandardMaterial
-          map={asphaltTex}
-          color={isWet ? '#cbd5e1' : isNight ? '#94a3b8' : '#ffffff'}
-          roughness={isWet ? 0.22 : 0.8}
-          metalness={isWet ? 0.36 : 0.06}
+          map={asphaltPbr.map}
+          normalMap={asphaltPbr.normalMap}
+          normalScale={new THREE.Vector2(isWet ? 0.45 : 0.9, isWet ? 0.45 : 0.9)}
+          roughnessMap={asphaltPbr.roughnessMap}
+          color={isWet ? '#b8c6d8' : isNight ? '#8da0b8' : '#ffffff'}
+          roughness={isWet ? 0.24 : 0.88}
+          metalness={isWet ? 0.42 : 0.06}
         />
       </mesh>
 
@@ -550,7 +555,7 @@ export function TrackScene({
         args={[undefined, undefined, decor.sponsors.length]}
       >
         <boxGeometry args={[0.35, 1.4, 8.5]} />
-        <meshStandardMaterial roughness={0.5} />
+        <meshStandardMaterial map={sponsorTex} roughness={0.45} />
       </instancedMesh>
 
       {/* Instanced Stadium Floodlight Towers */}

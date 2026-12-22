@@ -6,6 +6,7 @@ import {
   CameraMode,
   Difficulty,
   GamePhase,
+  GraphicsQuality,
   HudSnapshot,
   inputState,
   LIVERIES,
@@ -15,6 +16,8 @@ import {
 } from './game/store';
 import { racingAudio } from './game/audio';
 import { TrackId } from './game/track';
+
+const CAMERAS: CameraMode[] = ['chase', 'cockpit', 'wing', 'helmet', 'tv'];
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'menu',
@@ -49,6 +52,7 @@ const INITIAL_HUD: HudSnapshot = {
   weather: 'dry',
   timeOfDay: 'day',
   difficulty: 'pro',
+  quality: 'medium',
   customGlbName: null,
   minimapDots: [],
   standings: [],
@@ -61,6 +65,7 @@ export function App() {
   const [weather, setWeather] = useState<WeatherMode>('dry');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [difficulty, setDifficulty] = useState<Difficulty>('pro');
+  const [quality, setQuality] = useState<GraphicsQuality>('medium');
   const [tireCompound, setTireCompound] = useState<TireCompound>('medium');
   const [totalLaps, setTotalLaps] = useState<number>(5);
   const [gyroEnabled, setGyroEnabled] = useState<boolean>(false);
@@ -71,13 +76,20 @@ export function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
 
   const toggleCamera = useCallback(() => {
-    setCameraMode((prev) =>
-      prev === 'chase' ? 'cockpit' : prev === 'cockpit' ? 'tv' : 'chase'
-    );
+    setCameraMode((prev) => CAMERAS[(CAMERAS.indexOf(prev) + 1) % CAMERAS.length]);
   }, []);
 
   const toggleWeather = useCallback(() => {
     setWeather((prev) => (prev === 'dry' ? 'wet' : 'dry'));
+  }, []);
+
+  const togglePause = useCallback(() => {
+    setPhase((prev) => (prev === 'racing' ? 'paused' : prev === 'paused' ? 'racing' : prev));
+  }, []);
+
+  const exitToMenu = useCallback(() => {
+    setPhase('menu');
+    setResetToken((n) => n + 1);
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -103,12 +115,10 @@ export function App() {
       }
       setGyroEnabled(true);
     } catch {
-      // Fallback: enable listener directly on Android Chrome
       setGyroEnabled(true);
     }
   }, [gyroEnabled]);
 
-  // Smooth gyroscope steering with automatic portrait/landscape axis mapping & deadzone
   useEffect(() => {
     if (!gyroEnabled) {
       inputState.gyroSteer = 0;
@@ -124,20 +134,16 @@ export function App() {
       } else {
         rawTilt = e.gamma ?? 0;
       }
-
       const deadzone = 2.5;
       if (Math.abs(rawTilt) < deadzone) {
         rawTilt = 0;
       } else {
         rawTilt = Math.sign(rawTilt) * (Math.abs(rawTilt) - deadzone);
       }
-
-      // Full lock around ~26 degrees of tilt
       const normalized = Math.max(-1, Math.min(1, rawTilt / 26));
       smoothed = smoothed + (normalized - smoothed) * 0.25;
       inputState.gyroSteer = smoothed;
     };
-
     window.addEventListener('deviceorientation', onOrientation);
     return () => {
       window.removeEventListener('deviceorientation', onOrientation);
@@ -207,12 +213,15 @@ export function App() {
         case 'KeyC':
           if (down) toggleCamera();
           break;
+        case 'KeyP':
+        case 'Escape':
+          if (down && (phase === 'racing' || phase === 'paused')) togglePause();
+          break;
         case 'KeyR':
           if (down && phase !== 'menu') restartRace();
           break;
       }
     };
-
     const handleDown = (e: KeyboardEvent) => onKey(e, true);
     const handleUp = (e: KeyboardEvent) => onKey(e, false);
     window.addEventListener('keydown', handleDown);
@@ -221,15 +230,18 @@ export function App() {
       window.removeEventListener('keydown', handleDown);
       window.removeEventListener('keyup', handleUp);
     };
-  }, [phase, restartRace, toggleCamera]);
+  }, [phase, restartRace, toggleCamera, togglePause]);
+
+  const dpr: [number, number] =
+    quality === 'ultra' ? [1, 2] : quality === 'medium' ? [1, 1.5] : [1, 1];
 
   return (
     <div className="game-shell">
       <Canvas
-        shadows="percentage"
-        dpr={[1, 2]}
+        shadows={quality === 'low' ? false : 'percentage'}
+        dpr={dpr}
         camera={{ fov: 58, near: 0.2, far: 900, position: [0, 5, 14] }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{ antialias: quality !== 'low', powerPreference: 'high-performance' }}
       >
         <GameScene
           phase={phase}
@@ -241,6 +253,7 @@ export function App() {
           tireCompound={tireCompound}
           totalLaps={totalLaps}
           gyroEnabled={gyroEnabled}
+          quality={quality}
           cameraMode={cameraMode}
           customGlbUrl={customGlbUrl}
           customGlbName={customGlbName}
@@ -259,6 +272,7 @@ export function App() {
           weather,
           timeOfDay,
           difficulty,
+          quality,
           tireCompound,
           totalLaps,
           gyroEnabled,
@@ -267,11 +281,14 @@ export function App() {
         }}
         onStartRace={startRace}
         onRestart={restartRace}
+        onPauseToggle={togglePause}
+        onExitToMenu={exitToMenu}
         onSelectLivery={setSelectedLiveryId}
         onSelectTrack={setSelectedTrackId}
         onToggleWeather={toggleWeather}
         onSelectTimeOfDay={setTimeOfDay}
         onSelectDifficulty={setDifficulty}
+        onSelectQuality={setQuality}
         onSelectTire={setTireCompound}
         onSelectLaps={setTotalLaps}
         onToggleGyro={toggleGyro}

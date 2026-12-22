@@ -2,9 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import { formatTime, getTrackData, TRACK_DEFS, TrackId } from '../game/track';
 import {
   Difficulty,
+  GraphicsQuality,
   HudSnapshot,
   inputState,
-  InputState,
   LIVERIES,
   TIRE_SPECS,
   TimeOfDay,
@@ -15,11 +15,14 @@ interface HUDProps {
   hud: HudSnapshot;
   onStartRace: () => void;
   onRestart: () => void;
+  onPauseToggle: () => void;
+  onExitToMenu: () => void;
   onSelectLivery: (id: string) => void;
   onSelectTrack: (id: TrackId) => void;
   onToggleWeather: () => void;
   onSelectTimeOfDay: (t: TimeOfDay) => void;
   onSelectDifficulty: (d: Difficulty) => void;
+  onSelectQuality: (q: GraphicsQuality) => void;
   onSelectTire: (c: TireCompound) => void;
   onSelectLaps: (laps: number) => void;
   onToggleGyro: () => void;
@@ -89,16 +92,24 @@ const TIMES: { id: TimeOfDay; label: string }[] = [
 
 const LAPS_OPTIONS = [3, 5, 10, 15, 20, 30];
 const COMPOUNDS: TireCompound[] = ['soft', 'medium', 'hard'];
+const QUALITIES: { id: GraphicsQuality; label: string }[] = [
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Med' },
+  { id: 'ultra', label: 'Ultra' },
+];
 
 export function HUD({
   hud,
   onStartRace,
   onRestart,
+  onPauseToggle,
+  onExitToMenu,
   onSelectLivery,
   onSelectTrack,
   onToggleWeather,
   onSelectTimeOfDay,
   onSelectDifficulty,
+  onSelectQuality,
   onSelectTire,
   onSelectLaps,
   onToggleGyro,
@@ -198,6 +209,11 @@ export function HUD({
             <button className="icon-btn" onClick={onToggleMute}>
               {hud.muted ? 'MUTE' : 'SFX'}
             </button>
+            {(hud.phase === 'racing' || hud.phase === 'paused') && (
+              <button className="icon-btn" onClick={onPauseToggle}>
+                {hud.phase === 'paused' ? '▶' : 'II'}
+              </button>
+            )}
             {hud.phase !== 'menu' && (
               <button className="icon-btn" onClick={onRestart}>
                 ↺
@@ -441,6 +457,19 @@ export function HUD({
               ))}
             </div>
 
+            <div className="section-label">Graphics Quality (Android FPS)</div>
+            <div className="chip-row">
+              {QUALITIES.map((q) => (
+                <button
+                  key={q.id}
+                  className={`livery-chip ${hud.quality === q.id ? 'selected' : ''}`}
+                  onClick={() => onSelectQuality(q.id)}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+
             <div className="chip-row" style={{ marginTop: 10 }}>
               <button
                 className={`livery-chip ${hud.gyroEnabled ? 'selected' : ''}`}
@@ -466,6 +495,44 @@ export function HUD({
               Touch: ◀ ▶ Steer • GAS • BRK • DRS | Green lane after start = Pit Stop
               <br />
               Keyboard: W/A/S/D or Arrows • Shift/Space DRS • C Camera
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Menu Overlay */}
+      {hud.phase === 'paused' && (
+        <div className="center-overlay">
+          <div className="menu-card">
+            <h1 className="game-title">PAUSED</h1>
+            <p className="game-subtitle">
+              {track.name} • Lap {hud.lap}/{hud.totalLaps} • P{hud.position}/{hud.totalCars}
+            </p>
+            <div className="section-label">Graphics Quality</div>
+            <div className="chip-row">
+              {QUALITIES.map((q) => (
+                <button
+                  key={q.id}
+                  className={`livery-chip ${hud.quality === q.id ? 'selected' : ''}`}
+                  onClick={() => onSelectQuality(q.id)}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+            <button className="primary-btn" onClick={onPauseToggle}>
+              Resume Race
+            </button>
+            <div className="chip-row" style={{ marginTop: 10 }}>
+              <button className="livery-chip" onClick={onToggleCamera}>
+                Cam: {hud.cameraMode.toUpperCase()}
+              </button>
+              <button className="livery-chip" onClick={onRestart}>
+                ↺ Restart
+              </button>
+              <button className="livery-chip" onClick={onExitToMenu}>
+                Menu
+              </button>
             </div>
           </div>
         </div>

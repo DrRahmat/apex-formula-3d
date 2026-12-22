@@ -1,11 +1,12 @@
 import { TrackId } from './track';
 
-export type GamePhase = 'menu' | 'countdown' | 'racing' | 'finished';
-export type CameraMode = 'chase' | 'cockpit' | 'tv';
+export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type CameraMode = 'chase' | 'cockpit' | 'wing' | 'helmet' | 'tv';
 export type WeatherMode = 'dry' | 'wet';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
 export type Difficulty = 'rookie' | 'pro' | 'legend';
 export type TireCompound = 'soft' | 'medium' | 'hard';
+export type GraphicsQuality = 'low' | 'medium' | 'ultra';
 
 export interface Livery {
   id: string;
@@ -55,6 +56,7 @@ export interface CarState {
   vz: number;
   steerAngle: number;
   roll: number;
+  pitch: number; // weight transfer squat/dive
   wheelSpin: number;
   trackIndex: number;
   lateral: number;
@@ -137,6 +139,7 @@ export interface HudSnapshot {
   weather: WeatherMode;
   timeOfDay: TimeOfDay;
   difficulty: Difficulty;
+  quality: GraphicsQuality;
   customGlbName: string | null;
   minimapDots: MinimapDot[];
   standings: StandingEntry[];
