@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
-export const TRACK_WIDTH = 14.5;
+export const TRACK_WIDTH = 14.8;
 export const HALF_TRACK = TRACK_WIDTH / 2;
-export const WALL_OFFSET = HALF_TRACK + 5.0;
-export const TOTAL_SAMPLES = 420;
+export const WALL_OFFSET = HALF_TRACK + 5.2;
+export const TOTAL_SAMPLES = 600;
 export const TOTAL_LAPS = 3;
 
 export type TrackId = 'monza' | 'monaco' | 'silverstone';
@@ -15,67 +15,68 @@ export interface TrackDefinition {
   points: [number, number, number][];
 }
 
+// Smooth 3D Grand Prix circuits: start/pit straight stays flat at y=0, back sectors feature realistic crests & dips
 export const TRACK_DEFS: TrackDefinition[] = [
   {
     id: 'monza',
     name: 'Monza',
-    subtitle: 'High-speed straights',
+    subtitle: 'High-speed temple of speed',
     points: [
       [0, 0, 0],
       [0, 0, -90],
-      [6, 0, -170],
-      [48, 0, -225],
-      [120, 0, -218],
-      [165, 0, -162],
-      [145, 0, -92],
-      [112, 0, -40],
-      [140, 0, 26],
-      [192, 0, 74],
-      [175, 0, 148],
-      [108, 0, 178],
-      [36, 0, 152],
+      [6, 0.8, -172],
+      [48, 3.2, -228],
+      [122, 4.4, -220],
+      [168, 2.2, -162],
+      [146, -1.2, -92],
+      [112, -1.8, -40],
+      [142, 0.6, 26],
+      [194, 3.0, 74],
+      [176, 2.4, 150],
+      [108, 1.1, 180],
+      [36, 0.2, 152],
       [6, 0, 96],
     ],
   },
   {
     id: 'monaco',
     name: 'Monaco',
-    subtitle: 'Tight harbor hairpins',
+    subtitle: 'Harbor climb & tight hairpins',
     points: [
       [0, 0, 0],
       [0, 0, -70],
-      [26, 0, -118],
-      [82, 0, -112],
-      [102, 0, -68],
-      [58, 0, -44],
-      [54, 0, 6],
-      [116, 0, 28],
-      [136, 0, 88],
-      [96, 0, 132],
-      [48, 0, 108],
-      [28, 0, 150],
-      [-24, 0, 146],
+      [26, 2.4, -118],
+      [82, 5.6, -112],
+      [104, 6.2, -68],
+      [58, 3.8, -44],
+      [54, 1.4, 6],
+      [116, -0.8, 28],
+      [138, -1.2, 88],
+      [96, 0.5, 132],
+      [48, 1.8, 108],
+      [28, 1.2, 150],
+      [-24, 0.4, 146],
       [-32, 0, 72],
     ],
   },
   {
     id: 'silverstone',
     name: 'Silverstone',
-    subtitle: 'Fast flowing S-curves',
+    subtitle: 'Fast flowing aero S-curves',
     points: [
       [0, 0, 0],
       [0, 0, -96],
-      [-40, 0, -158],
-      [8, 0, -216],
-      [76, 0, -198],
-      [102, 0, -138],
-      [158, 0, -118],
-      [198, 0, -62],
-      [158, 0, -4],
-      [112, 0, 32],
-      [164, 0, 98],
-      [126, 0, 168],
-      [54, 0, 158],
+      [-42, 1.4, -160],
+      [8, 3.8, -218],
+      [76, 4.2, -198],
+      [104, 1.8, -138],
+      [160, -0.6, -118],
+      [200, -1.5, -62],
+      [158, 0.4, -4],
+      [112, 2.2, 32],
+      [166, 3.4, 98],
+      [126, 1.9, 168],
+      [54, 0.6, 158],
       [12, 0, 94],
     ],
   },
@@ -83,11 +84,32 @@ export const TRACK_DEFS: TrackDefinition[] = [
 
 export interface TrackSample {
   position: THREE.Vector3;
-  tangent: THREE.Vector3;
-  right: THREE.Vector3;
+  tangent: THREE.Vector3; // unit horizontal XZ tangent
+  right: THREE.Vector3; // unit horizontal XZ right vector
   curvature: number;
+  slope: number; // dy/ds road pitch
+  banking: number; // subtle corner roll angle in radians
   t: number;
   s: number;
+}
+
+export interface ClosestTrackHit {
+  index: number;
+  lateral: number;
+  distSq: number;
+  pointX: number;
+  pointY: number;
+  pointZ: number;
+  tangentX: number;
+  tangentZ: number;
+  rightX: number;
+  rightZ: number;
+  curvature: number;
+  slope: number;
+  banking: number;
+  t: number;
+  s: number;
+  sample: TrackSample;
 }
 
 export interface MinimapPoint {
@@ -109,7 +131,7 @@ export interface TrackData {
     z: number,
     hintIndex?: number,
     window?: number
-  ) => { index: number; lateral: number; distSq: number; sample: TrackSample };
+  ) => ClosestTrackHit;
 }
 
 const trackCache = new Map<TrackId, TrackData>();
@@ -128,11 +150,14 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
   );
 
   const rawPoints: THREE.Vector3[] = [];
-  const rawTangents: THREE.Vector3[] = [];
+  const rawTangents3D: THREE.Vector3[] = [];
+  const rawTangentsXZ: THREE.Vector3[] = [];
   for (let i = 0; i < TOTAL_SAMPLES; i++) {
     const t = i / TOTAL_SAMPLES;
     rawPoints.push(curve.getPointAt(t));
-    rawTangents.push(curve.getTangentAt(t).setY(0).normalize());
+    const tan3 = curve.getTangentAt(t);
+    rawTangents3D.push(tan3);
+    rawTangentsXZ.push(new THREE.Vector3(tan3.x, 0, tan3.z).normalize());
   }
 
   let cumulative = 0;
@@ -143,20 +168,28 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
     if (i > 0) {
       cumulative += rawPoints[i].distanceTo(rawPoints[prev]);
     }
-    const tangent = rawTangents[i];
+    const tangent = rawTangentsXZ[i];
     const right = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 
-    const tPrev = rawTangents[prev];
-    const tNext = rawTangents[next];
+    const tPrev = rawTangentsXZ[prev];
+    const tNext = rawTangentsXZ[next];
     const crossY = tPrev.x * tNext.z - tPrev.z * tNext.x;
     const dot = THREE.MathUtils.clamp(tPrev.dot(tNext), -1, 1);
     const curvature = Math.atan2(crossY, dot);
+
+    const tan3 = rawTangents3D[i];
+    const horizLen = Math.max(0.001, Math.hypot(tan3.x, tan3.z));
+    const slope = Math.atan2(tan3.y, horizLen);
+    // Subtle authentic camber into corners (max ~3.2 degrees)
+    const banking = THREE.MathUtils.clamp(curvature * 1.4, -0.056, 0.056);
 
     samples.push({
       position: rawPoints[i],
       tangent,
       right,
       curvature,
+      slope,
+      banking,
       t: i / TOTAL_SAMPLES,
       s: cumulative,
     });
@@ -188,7 +221,7 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
 
   const minimapPath =
     samples
-      .filter((_, idx) => idx % 3 === 0)
+      .filter((_, idx) => idx % 4 === 0)
       .map((s, i) => {
         const p = worldToMinimap(s.position.x, s.position.z);
         return `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`;
@@ -201,7 +234,13 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
     return samples[idx];
   };
 
-  const findClosest = (x: number, z: number, hintIndex?: number, window = 28) => {
+  // Continuous segment-interpolated closest point lookup (zero heap Vector3 allocations, zero 1.5m stepping jitter!)
+  const findClosest = (
+    x: number,
+    z: number,
+    hintIndex?: number,
+    window = 38
+  ): ClosestTrackHit => {
     let bestIdx = 0;
     let bestDistSq = Infinity;
 
@@ -217,7 +256,7 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
           bestIdx = idx;
         }
       }
-      if (bestDistSq > 40 * 40) {
+      if (bestDistSq > 42 * 42) {
         bestDistSq = Infinity;
         for (let i = 0; i < TOTAL_SAMPLES; i++) {
           const p = samples[i].position;
@@ -243,12 +282,72 @@ export function getTrackData(id: TrackId = 'monza'): TrackData {
       }
     }
 
-    const sample = samples[bestIdx];
-    const dx = x - sample.position.x;
-    const dz = z - sample.position.z;
-    const lateral = dx * sample.right.x + dz * sample.right.z;
+    // Project continuously onto either [prev -> best] or [best -> next]
+    const prevIdx = (bestIdx - 1 + TOTAL_SAMPLES) % TOTAL_SAMPLES;
+    const nextIdx = (bestIdx + 1) % TOTAL_SAMPLES;
 
-    return { index: bestIdx, lateral, distSq: bestDistSq, sample };
+    const projectSeg = (i0: number, i1: number) => {
+      const a = samples[i0].position;
+      const b = samples[i1].position;
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const lenSq = abx * abx + abz * abz;
+      const u = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / lenSq)) : 0;
+      const px = a.x + abx * u;
+      const pz = a.z + abz * u;
+      const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+      return { i0, i1, u, px, pz, dSq };
+    };
+
+    const segA = projectSeg(prevIdx, bestIdx);
+    const segB = projectSeg(bestIdx, nextIdx);
+    const chosen = segA.dSq < segB.dSq ? segA : segB;
+
+    const s0 = samples[chosen.i0];
+    const s1 = samples[chosen.i1];
+    const u = chosen.u;
+
+    const pointX = chosen.px;
+    const pointY = s0.position.y + (s1.position.y - s0.position.y) * u;
+    const pointZ = chosen.pz;
+
+    let tx = s0.tangent.x + (s1.tangent.x - s0.tangent.x) * u;
+    let tz = s0.tangent.z + (s1.tangent.z - s0.tangent.z) * u;
+    const tLen = Math.hypot(tx, tz) || 1;
+    tx /= tLen;
+    tz /= tLen;
+    const rx = -tz;
+    const rz = tx;
+
+    const curvature = s0.curvature + (s1.curvature - s0.curvature) * u;
+    const slope = s0.slope + (s1.slope - s0.slope) * u;
+    const banking = s0.banking + (s1.banking - s0.banking) * u;
+
+    let dtT = s1.t - s0.t;
+    if (dtT < -0.5) dtT += 1;
+    const interpT = (s0.t + dtT * u + 1) % 1;
+    const interpS = s0.s + ((chosen.i1 === 0 ? totalLength : s1.s) - s0.s) * u;
+
+    const lateral = (x - pointX) * rx + (z - pointZ) * rz;
+
+    return {
+      index: bestIdx,
+      lateral,
+      distSq: chosen.dSq,
+      pointX,
+      pointY,
+      pointZ,
+      tangentX: tx,
+      tangentZ: tz,
+      rightX: rx,
+      rightZ: rz,
+      curvature,
+      slope,
+      banking,
+      t: interpT,
+      s: interpS,
+      sample: samples[bestIdx],
+    };
   };
 
   const data: TrackData = {

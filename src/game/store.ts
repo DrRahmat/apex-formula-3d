@@ -3,7 +3,7 @@ import { TrackId } from './track';
 export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type MenuTab = 'race' | 'garage' | 'career' | 'store';
 export type RaceMode = 'quick' | 'timetrial' | 'practice' | 'qualifying' | 'championship' | 'endurance';
-export type CameraMode = 'chase' | 'cockpit' | 'wing' | 'helmet' | 'tv';
+export type CameraMode = 'chase' | 'low' | 'cockpit' | 'wing' | 'helmet' | 'tv';
 export type WeatherMode = 'dry' | 'wet';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
 export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
@@ -15,16 +15,18 @@ export interface Livery {
   name: string;
   primary: string;
   secondary: string;
+  accent: string;
   helmet: string;
+  number: string;
 }
 
 export const LIVERIES: Livery[] = [
-  { id: 'crimson', name: 'Scuderia', primary: '#dc2626', secondary: '#f8fafc', helmet: '#facc15' },
-  { id: 'papaya', name: 'Papaya', primary: '#f97316', secondary: '#0f172a', helmet: '#38bdf8' },
-  { id: 'teal', name: 'Silver Arrow', primary: '#06b6d4', secondary: '#e2e8f0', helmet: '#a3e635' },
-  { id: 'cobalt', name: 'Apex Blue', primary: '#2563eb', secondary: '#facc15', helmet: '#f43f5e' },
-  { id: 'emerald', name: 'Racing Green', primary: '#16a34a', secondary: '#fde047', helmet: '#f8fafc' },
-  { id: 'plum', name: 'Hyper Pink', primary: '#db2777', secondary: '#1e293b', helmet: '#38bdf8' },
+  { id: 'crimson', name: 'Scuderia', primary: '#dc2626', secondary: '#111827', accent: '#facc15', helmet: '#facc15', number: '16' },
+  { id: 'papaya', name: 'Papaya', primary: '#f97316', secondary: '#0f172a', accent: '#38bdf8', helmet: '#38bdf8', number: '04' },
+  { id: 'teal', name: 'Silver Arrow', primary: '#0d9488', secondary: '#1e293b', accent: '#e2e8f0', helmet: '#a3e635', number: '44' },
+  { id: 'cobalt', name: 'Apex RedBull', primary: '#1e3a8a', secondary: '#090d16', accent: '#ef4444', helmet: '#facc15', number: '01' },
+  { id: 'emerald', name: 'Aston Green', primary: '#047857', secondary: '#0f172a', accent: '#bef264', helmet: '#f8fafc', number: '14' },
+  { id: 'plum', name: 'Alpine Pink', primary: '#db2777', secondary: '#0f172a', accent: '#38bdf8', helmet: '#38bdf8', number: '10' },
 ];
 
 export const TIRE_SPECS: Record<
@@ -51,15 +53,34 @@ export interface CarState {
   isPlayer: boolean;
   livery: Livery;
   x: number;
+  y: number;
   z: number;
   heading: number;
   speed: number;
   vx: number;
   vz: number;
+  smoothSteer: number;
   steerAngle: number;
   roll: number;
-  pitch: number; // weight transfer squat/dive
+  pitch: number;
+  suspOffset: number;
+  suspVel: number;
   wheelSpin: number;
+  // Sub-frame interpolation state (prevents 100% of physics-to-render jitter!)
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  prevHeading: number;
+  prevRoll: number;
+  prevPitch: number;
+  prevSteerAngle: number;
+  prevWheelSpin: number;
+  prevSuspOffset: number;
+  // Render-interpolated world coords (read by TrackEffects & camera)
+  renderX: number;
+  renderY: number;
+  renderZ: number;
+  renderHeading: number;
   trackIndex: number;
   lateral: number;
   lap: number;
@@ -78,8 +99,8 @@ export interface CarState {
   braking: boolean;
   slipAmount: number;
   tireWear: number;
-  tireTemp: number; // °C (optimal ~85-105)
-  damage: number; // 0 (mint) .. 100 (heavy aero/engine damage)
+  tireTemp: number;
+  damage: number;
   tireCompound: TireCompound;
   currentSector: number;
   sectorStartTime: number;
@@ -118,6 +139,7 @@ export interface HudSnapshot {
   rpmRatio: number;
   boost: number;
   boosting: boolean;
+  drsAvailable: boolean;
   slipstreaming: boolean;
   lap: number;
   totalLaps: number;
@@ -130,6 +152,7 @@ export interface HudSnapshot {
   tireWear: number;
   tireTemp: number;
   damage: number;
+  damageFlash: boolean;
   tireCompound: TireCompound;
   onKerb: boolean;
   inPitZone: boolean;

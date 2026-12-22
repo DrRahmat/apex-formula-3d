@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { GameScene } from './components/GameScene';
 import { GarageScene } from './components/GarageScene';
@@ -31,7 +31,38 @@ import {
 import { racingAudio } from './game/audio';
 import { TrackId } from './game/track';
 
-const CAMERAS: CameraMode[] = ['chase', 'cockpit', 'wing', 'helmet', 'tv'];
+const CAMERAS: CameraMode[] = ['chase', 'low', 'cockpit', 'wing', 'helmet', 'tv'];
+
+class CanvasErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: '#0b101b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#94a3b8',
+            fontSize: 12,
+          }}
+        >
+          WebGL context recovering…
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'menu',
@@ -41,6 +72,7 @@ const INITIAL_HUD: HudSnapshot = {
   rpmRatio: 0.2,
   boost: 100,
   boosting: false,
+  drsAvailable: false,
   slipstreaming: false,
   lap: 1,
   totalLaps: 5,
@@ -53,6 +85,7 @@ const INITIAL_HUD: HudSnapshot = {
   tireWear: 100,
   tireTemp: 72,
   damage: 0,
+  damageFlash: false,
   tireCompound: 'medium',
   onKerb: false,
   inPitZone: false,
@@ -317,44 +350,46 @@ export function App() {
 
   return (
     <div className="game-shell">
-      <Canvas
-        shadows={quality === 'low' ? false : 'percentage'}
-        dpr={dpr}
-        camera={{ fov: 56, near: 0.2, far: 900, position: [0, 3.2, 7.5] }}
-        gl={{ antialias: quality !== 'low', powerPreference: 'high-performance' }}
-      >
-        {showGarage ? (
-          <GarageScene
-            livery={playerLivery}
-            tireCompound={tireCompound}
-            paintFinish={career.paintFinish}
-            customGlbUrl={customGlbUrl}
-          />
-        ) : (
-          <GameScene
-            phase={phase}
-            selectedLiveryId={selectedLiveryId}
-            selectedTrackId={selectedTrackId}
-            weather={weather}
-            timeOfDay={timeOfDay}
-            difficulty={difficulty}
-            raceMode={raceMode}
-            paintFinish={career.paintFinish}
-            carSetup={career.setup}
-            tireCompound={tireCompound}
-            totalLaps={totalLaps}
-            gyroEnabled={gyroEnabled}
-            quality={quality}
-            cameraMode={cameraMode}
-            customGlbUrl={customGlbUrl}
-            customGlbName={customGlbName}
-            resetToken={resetToken}
-            onHudUpdate={setHud}
-            onPhaseChange={setPhase}
-            onRaceFinished={handleRaceFinished}
-          />
-        )}
-      </Canvas>
+      <CanvasErrorBoundary>
+        <Canvas
+          shadows={quality === 'low' ? false : 'percentage'}
+          dpr={dpr}
+          camera={{ fov: 56, near: 0.2, far: 1400, position: [0, 3.2, 7.5] }}
+          gl={{ antialias: quality !== 'low', powerPreference: 'high-performance' }}
+        >
+          {showGarage ? (
+            <GarageScene
+              livery={playerLivery}
+              tireCompound={tireCompound}
+              paintFinish={career.paintFinish}
+              customGlbUrl={customGlbUrl}
+            />
+          ) : (
+            <GameScene
+              phase={phase}
+              selectedLiveryId={selectedLiveryId}
+              selectedTrackId={selectedTrackId}
+              weather={weather}
+              timeOfDay={timeOfDay}
+              difficulty={difficulty}
+              raceMode={raceMode}
+              paintFinish={career.paintFinish}
+              carSetup={career.setup}
+              tireCompound={tireCompound}
+              totalLaps={totalLaps}
+              gyroEnabled={gyroEnabled}
+              quality={quality}
+              cameraMode={cameraMode}
+              customGlbUrl={customGlbUrl}
+              customGlbName={customGlbName}
+              resetToken={resetToken}
+              onHudUpdate={setHud}
+              onPhaseChange={setPhase}
+              onRaceFinished={handleRaceFinished}
+            />
+          )}
+        </Canvas>
+      </CanvasErrorBoundary>
 
       <HUD
         hud={{

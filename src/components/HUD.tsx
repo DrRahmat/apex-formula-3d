@@ -56,13 +56,16 @@ type TouchButtonField = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
 function TouchButton({
   field,
   className,
+  dataControl,
   children,
 }: {
   field: TouchButtonField;
   className: string;
+  dataControl: string;
   children: React.ReactNode;
 }) {
   const [active, setActive] = useState(false);
+
   const down = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -74,20 +77,23 @@ function TouchButton({
     inputState[field] = true;
     setActive(true);
   };
-  const up = (e: React.PointerEvent) => {
+
+  const release = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
     inputState[field] = false;
     setActive(false);
   };
+
   return (
     <button
       type="button"
+      data-control={dataControl}
       className={`touch-btn ${className} ${active ? 'active' : ''}`}
       onPointerDown={down}
-      onPointerUp={up}
-      onPointerCancel={up}
-      onPointerLeave={up}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
       onContextMenu={(e) => e.preventDefault()}
     >
       {children}
@@ -117,8 +123,8 @@ const TIMES: { id: TimeOfDay; label: string }[] = [
 const LAPS_OPTIONS = [3, 5, 10, 15, 20, 30];
 const COMPOUNDS: TireCompound[] = ['soft', 'medium', 'hard'];
 const QUALITIES: { id: GraphicsQuality; label: string }[] = [
-  { id: 'low', label: 'Low' },
-  { id: 'medium', label: 'Med' },
+  { id: 'low', label: 'Perf' },
+  { id: 'medium', label: 'Bal' },
   { id: 'ultra', label: 'Ultra' },
 ];
 const FINISHES: { id: PaintFinish; label: string }[] = [
@@ -127,20 +133,27 @@ const FINISHES: { id: PaintFinish; label: string }[] = [
   { id: 'matte', label: 'Matte' },
 ];
 
+const LED_COLORS = [
+  '#22c55e',
+  '#22c55e',
+  '#22c55e',
+  '#22c55e',
+  '#f59e0b',
+  '#f59e0b',
+  '#ef4444',
+  '#ef4444',
+  '#a855f7',
+  '#a855f7',
+];
+
 export function HUD(props: HUDProps) {
   const { hud, menuTab, raceMode, career, lastRewards } = props;
   const track = useMemo(() => getTrackData(hud.selectedTrackId), [hud.selectedTrackId]);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const rpmColor =
-    hud.rpmRatio > 0.85 ? '#ef4444' : hud.rpmRatio > 0.6 ? '#f59e0b' : '#22c55e';
   const tireColor = TIRE_SPECS[hud.tireCompound].color;
-  const sectorBg =
-    hud.lastSectorColor === 'purple'
-      ? '#9333ea'
-      : hud.lastSectorColor === 'green'
-        ? '#16a34a'
-        : '#eab308';
+  const litLeds = Math.round(hud.rpmRatio * 10);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -149,6 +162,28 @@ export function HUD(props: HUDProps) {
   };
 
   const sortedChamp = Object.entries(career.driverStandings).sort((a, b) => b[1] - a[1]);
+
+  // Non-obstructive temporary toast message (damage only flashes briefly on impact!)
+  let toastText: string | null = null;
+  let toastBg = 'rgba(15,23,42,0.88)';
+  if (hud.phase === 'racing') {
+    if (hud.wrongWay) {
+      toastText = 'WRONG WAY';
+      toastBg = 'rgba(220,38,38,0.92)';
+    } else if (hud.inPitZone) {
+      toastText = 'PIT SERVICE — TIRES, REPAIR & ERS';
+      toastBg = 'rgba(22,163,74,0.9)';
+    } else if (hud.damageFlash && hud.damage > 5) {
+      toastText = `WING DAMAGE ${Math.round(hud.damage)}%`;
+      toastBg = 'rgba(220,38,38,0.88)';
+    } else if (hud.offTrack) {
+      toastText = 'OFF TRACK';
+      toastBg = 'rgba(217,119,6,0.88)';
+    } else if (hud.slipstreaming) {
+      toastText = 'SLIPSTREAM +ERS';
+      toastBg = 'rgba(14,165,233,0.86)';
+    }
+  }
 
   return (
     <div className="hud-layer">
@@ -160,64 +195,44 @@ export function HUD(props: HUDProps) {
         onChange={handleFileChange}
       />
 
-      {/* Top Telemetry Bar */}
+      {/* TOP BAR: Compact Race Info (Left) + Quick Controls & Radar (Right) */}
       <div className="hud-top">
         {hud.phase === 'menu' ? (
-          <div className="panel stats-row">
+          <div className="panel race-info-pill">
             <div className="stat-block">
               <span className="stat-label">{career.driverName}</span>
               <span className="stat-value accent">LV {career.level}</span>
             </div>
             <div className="stat-block">
               <span className="stat-label">Credits</span>
-              <span className="stat-value" style={{ fontSize: 15, color: '#facc15' }}>
+              <span className="stat-value" style={{ color: '#facc15' }}>
                 {career.credits} CR
               </span>
             </div>
             <div className="stat-block">
               <span className="stat-label">Wins</span>
-              <span className="stat-value" style={{ fontSize: 15 }}>
+              <span className="stat-value">
                 {career.wins}/{career.racesCompleted}
               </span>
             </div>
           </div>
         ) : (
-          <div className="panel stats-row">
-            <div className="stat-block">
-              <span className="stat-label">Pos</span>
-              <span className="stat-value accent">
-                P{hud.position}
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>/{hud.totalCars}</span>
-              </span>
+          <div className="panel race-info-pill" data-hud="race-info">
+            <div className="pos-badge">
+              P{hud.position}
+              <span className="pos-total">/{hud.totalCars}</span>
             </div>
             <div className="stat-block">
               <span className="stat-label">Lap</span>
               <span className="stat-value">
-                {hud.lap}
-                <span style={{ fontSize: 12, color: '#94a3b8' }}>/{hud.totalLaps}</span>
+                {hud.lap}/{hud.totalLaps}
               </span>
             </div>
             <div className="stat-block">
               <span className="stat-label">Time</span>
-              <span className="stat-value" style={{ fontSize: 14 }}>
-                {formatTime(hud.raceTimeMs)}
-              </span>
-              <span className="stat-sub">Best: {formatTime(hud.bestLapMs)}</span>
+              <span className="stat-value">{formatTime(hud.raceTimeMs)}</span>
+              <span className="stat-sub">B: {formatTime(hud.bestLapMs)}</span>
             </div>
-            {hud.phase === 'racing' && hud.lastSectorColor !== 'none' && (
-              <div
-                style={{
-                  background: sectorBg,
-                  color: '#fff',
-                  padding: '3px 7px',
-                  borderRadius: 6,
-                  fontSize: 10,
-                  fontWeight: 900,
-                }}
-              >
-                S {(hud.lastSectorMs / 1000).toFixed(2)}s
-              </div>
-            )}
           </div>
         )}
 
@@ -226,46 +241,90 @@ export function HUD(props: HUDProps) {
             {hud.phase !== 'menu' && (
               <>
                 <button
+                  type="button"
                   className="icon-btn"
-                  onClick={props.onToggleGyro}
-                  style={
-                    hud.gyroEnabled
-                      ? { background: 'rgba(14,165,233,0.75)', borderColor: '#7dd3fc' }
-                      : undefined
-                  }
+                  data-control="camera"
+                  onClick={props.onToggleCamera}
                 >
-                  {hud.gyroEnabled ? 'GYRO ON' : 'GYRO'}
-                </button>
-                <button className="icon-btn" onClick={props.onToggleWeather}>
-                  {hud.weather === 'wet' ? '🌧 WET' : '☀ DRY'}
-                </button>
-                <button className="icon-btn" onClick={props.onToggleCamera}>
                   {hud.cameraMode.toUpperCase()}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  data-control="settings"
+                  onClick={() => setDrawerOpen((o) => !o)}
+                >
+                  ⚙
                 </button>
               </>
             )}
-            <button className="icon-btn" onClick={props.onToggleMute}>
-              {hud.muted ? 'MUTE' : 'SFX'}
-            </button>
-            {(hud.phase === 'racing' || hud.phase === 'paused') && (
-              <button className="icon-btn" onClick={props.onPauseToggle}>
-                {hud.phase === 'paused' ? '▶' : 'II'}
+            {hud.phase === 'menu' && (
+              <button type="button" className="icon-btn" onClick={props.onToggleMute}>
+                {hud.muted ? 'MUTE' : 'SFX'}
               </button>
             )}
-            {hud.phase !== 'menu' && (
-              <button className="icon-btn" onClick={props.onRestart}>
-                ↺
+            {(hud.phase === 'countdown' || hud.phase === 'racing' || hud.phase === 'paused') && (
+              <button
+                type="button"
+                className="icon-btn"
+                data-control="pause"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  props.onPauseToggle();
+                }}
+              >
+                {hud.phase === 'paused' ? '▶' : 'II'}
               </button>
             )}
           </div>
 
+          {/* Collapsible Secondary Quick-Settings Drawer (keeps top HUD 100% uncluttered!) */}
+          {drawerOpen && hud.phase !== 'menu' && (
+            <div className="quick-drawer">
+              <button
+                type="button"
+                className={`drawer-btn ${hud.gyroEnabled ? 'on' : ''}`}
+                onClick={props.onToggleGyro}
+              >
+                Gyro Steer: {hud.gyroEnabled ? 'ON' : 'OFF'}
+              </button>
+              <button type="button" className="drawer-btn" onClick={props.onToggleWeather}>
+                Weather: {hud.weather === 'wet' ? 'Wet 🌧' : 'Dry ☀'}
+              </button>
+              <button type="button" className="drawer-btn" onClick={props.onToggleMute}>
+                Audio: {hud.muted ? 'Muted' : 'On'}
+              </button>
+              <button
+                type="button"
+                className="drawer-btn"
+                onClick={() => {
+                  const order: GraphicsQuality[] = ['low', 'medium', 'ultra'];
+                  const next = order[(order.indexOf(hud.quality) + 1) % order.length];
+                  props.onSelectQuality(next);
+                }}
+              >
+                GFX: {hud.quality.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className="drawer-btn"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  props.onRestart();
+                }}
+              >
+                ↺ Restart Race
+              </button>
+            </div>
+          )}
+
           {hud.phase !== 'menu' && (
-            <div className="minimap-wrap">
+            <div className="minimap-wrap" data-hud="minimap">
               <svg viewBox="0 0 100 100" width="100%" height="100%">
                 <path
                   d={track.minimapPath}
                   fill="none"
-                  stroke="rgba(226,232,240,0.5)"
+                  stroke="rgba(226,232,240,0.48)"
                   strokeWidth="6"
                   strokeLinejoin="round"
                 />
@@ -286,42 +345,50 @@ export function HUD(props: HUDProps) {
         </div>
       </div>
 
-      {/* In-Race Status Pills */}
-      {hud.phase === 'racing' &&
-        (hud.wrongWay || hud.inPitZone || hud.offTrack || hud.slipstreaming || hud.damage > 25) && (
-          <div
-            style={{
-              position: 'absolute',
-              top: '19%',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              padding: '6px 14px',
-              borderRadius: 999,
-              background: hud.wrongWay
-                ? 'rgba(220,38,38,0.94)'
-                : hud.inPitZone
-                  ? 'rgba(22,163,74,0.92)'
-                  : hud.offTrack
-                    ? 'rgba(245,158,11,0.9)'
-                    : hud.slipstreaming
-                      ? 'rgba(14,165,233,0.9)'
-                      : 'rgba(220,38,38,0.85)',
-              fontSize: 11,
-              fontWeight: 900,
-              letterSpacing: '0.1em',
-            }}
-          >
-            {hud.wrongWay
-              ? 'WRONG WAY'
-              : hud.inPitZone
-                ? 'PIT SERVICE — REPAIR, TIRES & ERS'
-                : hud.offTrack
-                  ? 'OFF TRACK'
-                  : hud.slipstreaming
-                    ? 'SLIPSTREAM +ERS'
-                    : `AERO DAMAGE ${Math.round(hud.damage)}%`}
+      {/* COMPACT F1 STEERING-WHEEL TELEMETRY POD (never inside bottom control row!) */}
+      {(hud.phase === 'racing' || hud.phase === 'countdown') && (
+        <div className="f1-telemetry-pod" data-hud="telemetry">
+          <div className="rpm-leds">
+            {LED_COLORS.map((col, idx) => (
+              <div
+                key={idx}
+                className="rpm-led"
+                style={idx < litLeds ? { background: col, boxShadow: `0 0 6px ${col}` } : undefined}
+              />
+            ))}
           </div>
-        )}
+          <div className="telemetry-row">
+            <div className="gear-badge">{hud.gear}</div>
+            <div className="speed-cluster">
+              <span className="speed-num">{hud.speedKmh}</span>
+              <span className="speed-unit">KM/H</span>
+            </div>
+            <div
+              className={`drs-pill ${
+                hud.boosting ? 'active' : hud.drsAvailable ? 'ready' : ''
+              }`}
+            >
+              DRS
+            </div>
+          </div>
+          <div className="micro-bars">
+            <span style={{ color: '#38bdf8' }}>ERS</span>
+            <div className="bar-track">
+              <div className="bar-fill-boost" style={{ width: `${Math.round(hud.boost)}%` }} />
+            </div>
+            <span style={{ color: tireColor }}>
+              {hud.tireCompound[0].toUpperCase()} {Math.round(hud.tireWear)}%
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Temporary Status Toast */}
+      {toastText && (
+        <div className="status-toast" style={{ background: toastBg }}>
+          {toastText}
+        </div>
+      )}
 
       {/* Countdown Lights */}
       {hud.phase === 'countdown' && (
@@ -342,72 +409,34 @@ export function HUD(props: HUDProps) {
         </div>
       )}
 
-      {/* Active Race On-Screen Controls + Telemetry */}
+      {/* ZERO-OVERFLOW MULTITOUCH CONTROL DOCK: Bottom-Left Steer, Bottom-Right Pedals ONLY */}
       {(hud.phase === 'racing' || hud.phase === 'countdown') && (
-        <div className="hud-bottom">
-          <div className="touch-cluster">
-            <TouchButton field="left" className="steer">
+        <div className="controls-dock" data-hud="controls-dock">
+          <div className="steer-cluster">
+            <TouchButton field="left" className="steer" dataControl="left">
               ◀
             </TouchButton>
-            <TouchButton field="right" className="steer">
+            <TouchButton field="right" className="steer" dataControl="right">
               ▶
             </TouchButton>
           </div>
 
-          <div className="panel telemetry-panel">
-            <div className="telemetry-main">
-              <div>
-                <span className="speed-num">{hud.speedKmh}</span>
-                <span className="speed-unit">KM/H</span>
-              </div>
-              <div className="gear-badge">{hud.gear}</div>
-            </div>
-            <div className="bar-track">
-              <div
-                className="bar-fill-rpm"
-                style={{ width: `${Math.round(hud.rpmRatio * 100)}%`, background: rpmColor }}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-              <span style={{ fontSize: 8, fontWeight: 800, color: '#38bdf8' }}>ERS</span>
-              <div className="bar-track" style={{ height: 4, flex: 1 }}>
-                <div className="bar-fill-boost" style={{ width: `${Math.round(hud.boost)}%` }} />
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-              <span style={{ fontSize: 8, fontWeight: 800, color: tireColor }}>
-                {hud.tireCompound[0].toUpperCase()} {Math.round(hud.tireWear)}%{' '}
-                {Math.round(hud.tireTemp)}°
-              </span>
-              <div className="bar-track" style={{ height: 4, flex: 1 }}>
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${Math.round(hud.tireWear)}%`,
-                    background: tireColor,
-                  }}
-                />
-              </div>
-            </div>
-            {hud.damage > 5 && (
-              <div style={{ fontSize: 8, fontWeight: 800, color: '#f87171' }}>
-                DMG {Math.round(hud.damage)}% (PIT TO REPAIR)
-              </div>
-            )}
-          </div>
-
-          <div className="touch-cluster right-cluster">
-            <div className="pedal-top-row">
-              <TouchButton field="boost" className="boost">
-                DRS
-              </TouchButton>
-              <TouchButton field="brake" className="brake">
+          <div className="pedal-cluster">
+            <TouchButton
+              field="boost"
+              className={`boost ${hud.drsAvailable ? 'ready' : ''}`}
+              dataControl="drs"
+            >
+              DRS
+            </TouchButton>
+            <div className="pedal-bottom-row">
+              <TouchButton field="brake" className="brake" dataControl="brake">
                 BRK
               </TouchButton>
+              <TouchButton field="throttle" className="gas" dataControl="gas">
+                GAS
+              </TouchButton>
             </div>
-            <TouchButton field="throttle" className="gas">
-              GAS
-            </TouchButton>
           </div>
         </div>
       )}
@@ -432,8 +461,7 @@ export function HUD(props: HUDProps) {
           >
             <h1 className="game-title">APEX FORMULA 3D</h1>
 
-            {/* Unified Navigation Tabs */}
-            <div className="chip-row" style={{ marginTop: 10 }}>
+            <div className="chip-row" style={{ marginTop: 8 }}>
               {(['race', 'garage', 'career', 'store'] as MenuTab[]).map((t) => (
                 <button
                   key={t}
@@ -444,9 +472,6 @@ export function HUD(props: HUDProps) {
                   {t}
                 </button>
               ))}
-              <button className="livery-chip" disabled style={{ opacity: 0.45 }}>
-                MP Soon
-              </button>
             </div>
 
             {menuTab === 'race' && (
@@ -533,7 +558,7 @@ export function HUD(props: HUDProps) {
                   ))}
                 </div>
 
-                <div className="chip-row" style={{ marginTop: 8 }}>
+                <div className="chip-row" style={{ marginTop: 6 }}>
                   <button
                     className={`livery-chip ${hud.gyroEnabled ? 'selected' : ''}`}
                     onClick={props.onToggleGyro}
@@ -548,7 +573,12 @@ export function HUD(props: HUDProps) {
                   </button>
                 </div>
 
-                <button className="primary-btn" onClick={props.onStartRace}>
+                <button
+                  type="button"
+                  data-control="start-race"
+                  className="primary-btn"
+                  onClick={props.onStartRace}
+                >
                   Start {RACE_MODES.find((m) => m.id === raceMode)?.label}
                 </button>
               </>
@@ -595,9 +625,7 @@ export function HUD(props: HUDProps) {
                   ))}
                 </div>
 
-                <div className="section-label">
-                  Car Setup (Affects Live Physics)
-                </div>
+                <div className="section-label">Car Setup</div>
                 <div style={{ textAlign: 'left', fontSize: 11, color: '#cbd5e1', marginTop: 6 }}>
                   <label style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Aero Downforce</span>
@@ -627,7 +655,7 @@ export function HUD(props: HUDProps) {
                     style={{ width: '100%' }}
                   />
                   <label style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                    <span>Brake Bias / Force</span>
+                    <span>Brake Force</span>
                     <span>{career.setup.brakeBias}%</span>
                   </label>
                   <input
@@ -702,7 +730,7 @@ export function HUD(props: HUDProps) {
             {menuTab === 'store' && (
               <>
                 <div className="section-label">
-                  Cosmetic Store (In-Game Credits: {career.credits} CR)
+                  Cosmetic Store (Credits: {career.credits} CR)
                 </div>
                 <div className="podium-list" style={{ marginTop: 8 }}>
                   {STORE_ITEMS.map((item) => {
@@ -736,9 +764,6 @@ export function HUD(props: HUDProps) {
                     );
                   })}
                 </div>
-                <div className="controls-hint">
-                  Earn Credits by finishing races &amp; unlocking achievements. Real-money billing is disabled in this build.
-                </div>
               </>
             )}
           </div>
@@ -771,6 +796,9 @@ export function HUD(props: HUDProps) {
             <div className="chip-row" style={{ marginTop: 10 }}>
               <button className="livery-chip" onClick={props.onToggleCamera}>
                 Cam: {hud.cameraMode.toUpperCase()}
+              </button>
+              <button className="livery-chip" onClick={props.onToggleGyro}>
+                Gyro: {hud.gyroEnabled ? 'ON' : 'OFF'}
               </button>
               <button className="livery-chip" onClick={props.onRestart}>
                 ↺ Restart
